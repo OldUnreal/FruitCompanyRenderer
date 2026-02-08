@@ -44,6 +44,13 @@ enum TextureIndices
     IDX_MacroTexture
 };
 
+enum SamplerIndices
+{
+    IDX_SamplerLinearRepeat,
+    IDX_SamplerNearestClamp,
+    IDX_SamplerMax
+};
+
 //
 // Uniforms
 //

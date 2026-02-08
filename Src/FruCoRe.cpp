@@ -98,6 +98,8 @@ void UFruCoReRenderDevice::PostEditChange()
         CreateMultisampleRenderTargets();
     if (Layer)
         SetMetalVSync(Layer, UseVSync);
+    if (Device)
+        CreateSamplerStates();
 }
 
 /*-----------------------------------------------------------------------------
@@ -212,13 +214,14 @@ UBOOL UFruCoReRenderDevice::Init(UViewport* InViewport, INT NewX, INT NewY, INT 
             MaxAnisotropy = 0;
         if (MaxAnisotropy > 0)
         {
-            const INT DeviceMaxAnisotropy = (INT)Device->maxSamplerAnisotropy();
-            if (MaxAnisotropy > DeviceMaxAnisotropy)
+            const INT MaxSupportedAnisotropy = 16;
+            if (MaxAnisotropy > MaxSupportedAnisotropy)
             {
-                debugf(TEXT("Frucore: MaxAnisotropy was %d but this device only supports %d"), MaxAnisotropy, DeviceMaxAnisotropy);
-                MaxAnisotropy = DeviceMaxAnisotropy;
+                debugf(TEXT("Frucore: MaxAnisotropy was %d but this build clamps to %d"), MaxAnisotropy, MaxSupportedAnisotropy);
+                MaxAnisotropy = MaxSupportedAnisotropy;
             }
         }
+        CreateSamplerStates();
         
         SDL_PixelFormat* SDLPixelFormat = nullptr;
         if (FramebufferBpc == FB_BPC_10bit && Device->supportsFeatureSet(MTL::FeatureSet_macOS_GPUFamily1_v1))
@@ -317,6 +320,11 @@ void UFruCoReRenderDevice::Exit()
     {
         if (Tex)
             Tex->release();
+    }
+    for (auto Sampler : {SamplerLinearRepeat, SamplerNearestClamp})
+    {
+        if (Sampler)
+            Sampler->release();
     }
     if (CommandQueue)
         CommandQueue->release();
@@ -779,6 +787,45 @@ void UFruCoReRenderDevice::CreateMultisampleRenderTargets()
 }
 
 /*-----------------------------------------------------------------------------
+    CreateSamplerStates
+-----------------------------------------------------------------------------*/
+void UFruCoReRenderDevice::CreateSamplerStates()
+{
+    for (auto Sampler : {SamplerLinearRepeat, SamplerNearestClamp})
+    {
+        if (Sampler)
+            Sampler->release();
+    }
+    SamplerLinearRepeat = nullptr;
+    SamplerNearestClamp = nullptr;
+    
+    if (!Device)
+        return;
+    
+    const INT EffectiveAnisotropy = MaxAnisotropy > 0 ? MaxAnisotropy : 1;
+    
+    auto LinearDescriptor = MTL::SamplerDescriptor::alloc()->init();
+    LinearDescriptor->setSAddressMode(MTL::SamplerAddressModeRepeat);
+    LinearDescriptor->setTAddressMode(MTL::SamplerAddressModeRepeat);
+    LinearDescriptor->setMinFilter(MTL::SamplerMinMagFilterLinear);
+    LinearDescriptor->setMagFilter(MTL::SamplerMinMagFilterLinear);
+    LinearDescriptor->setMipFilter(MaxAnisotropy > 0 ? MTL::SamplerMipFilterLinear : MTL::SamplerMipFilterNearest);
+    LinearDescriptor->setMaxAnisotropy(EffectiveAnisotropy);
+    SamplerLinearRepeat = Device->newSamplerState(LinearDescriptor);
+    LinearDescriptor->release();
+    
+    auto NearestDescriptor = MTL::SamplerDescriptor::alloc()->init();
+    NearestDescriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
+    NearestDescriptor->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
+    NearestDescriptor->setMinFilter(MTL::SamplerMinMagFilterNearest);
+    NearestDescriptor->setMagFilter(MTL::SamplerMinMagFilterNearest);
+    NearestDescriptor->setMipFilter(MTL::SamplerMipFilterNearest);
+    NearestDescriptor->setMaxAnisotropy(1);
+    SamplerNearestClamp = Device->newSamplerState(NearestDescriptor);
+    NearestDescriptor->release();
+}
+
+/*-----------------------------------------------------------------------------
     CreateCommandEncoder -
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::CreateCommandEncoder(MTL::CommandBuffer *Buffer, bool ClearDepthBuffer, bool ClearColorBuffer)
@@ -839,6 +886,7 @@ void UFruCoReRenderDevice::CreateCommandEncoder(MTL::CommandBuffer *Buffer, bool
         CommandEncoder->setRenderPipelineState(ActivePipelineState);
     
     memset(BoundTextures, 0, sizeof(BoundTextures));
+    memset(BoundSamplers, 0, sizeof(BoundSamplers));
 }
 
 /*-----------------------------------------------------------------------------
@@ -1012,6 +1060,21 @@ UFruCoReRenderDevice::BlendMode UFruCoReRenderDevice::GetBlendMode(DWORD PolyFla
     else if (PolyFlags & PF_Masked)
         BlendMode = BLEND_Masked;
     return BlendMode;
+}
+
+/*-----------------------------------------------------------------------------
+    SetSamplerState
+-----------------------------------------------------------------------------*/
+void UFruCoReRenderDevice::SetSamplerState(INT SamplerIndex, MTL::SamplerState* State)
+{
+    if (BoundSamplers[SamplerIndex] == State)
+        return;
+    
+    if (Shaders[ActiveProgram])
+        Shaders[ActiveProgram]->Flush();
+    
+    CommandEncoder->setFragmentSamplerState(State, SamplerIndex);
+    BoundSamplers[SamplerIndex] = State;
 }
 
 /*-----------------------------------------------------------------------------

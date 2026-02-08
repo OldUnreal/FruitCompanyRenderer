@@ -54,11 +54,11 @@ float4 fragment DrawGouraudFragment
     texture2d< float, access::sample > DiffuseTexture [[ texture(IDX_DiffuseTexture)                                      ]],
     texture2d< float, access::sample > DetailTexture  [[ texture(IDX_DetailTexture) , function_constant(HasDetailTexture) ]],
     texture2d< float, access::sample > MacroTexture   [[ texture(IDX_MacroTexture)  , function_constant(HasMacroTexture)  ]],
+    sampler LinearRepeatSampler                       [[ sampler(IDX_SamplerLinearRepeat)                                ]],
     device const GlobalUniforms* Uniforms             [[ buffer(IDX_Uniforms)                                             ]]
 )
 {
-    constexpr sampler s( address::repeat, filter::linear );
-    float4 Color = DiffuseTexture.sample(s, in.DiffuseUV, bias(Uniforms->LODBias)).rgba;
+    float4 Color = DiffuseTexture.sample(LinearRepeatSampler, in.DiffuseUV, bias(Uniforms->LODBias)).rgba;
     
     Color = ApplyPolyFlags(Color, in.LightColor);
     in.Position.w = 1.0;
@@ -112,7 +112,7 @@ float4 fragment DrawGouraudFragment
             bNear = clamp(0.65 - NearZ, 0.0, 1.0);
             if (bNear > 0.0)
             {
-                DetailTexColor = DetailTexture.sample(s, in.DetailUV * DetailScale, bias(Uniforms->LODBias));
+                DetailTexColor = DetailTexture.sample(LinearRepeatSampler, in.DetailUV * DetailScale, bias(Uniforms->LODBias));
 
                 float3 hsvDetailTex = rgb2hsv(DetailTexColor.rgb); // cool idea Han :)
                 hsvDetailTex.b += (DetailTexColor.r - 0.1);
@@ -126,7 +126,7 @@ float4 fragment DrawGouraudFragment
     
     if (HasMacroTexture)
     {
-        float4 MacroTexColor = MacroTexture.sample(s, in.MacroUV, bias(Uniforms->LODBias)).rgba;
+        float4 MacroTexColor = MacroTexture.sample(LinearRepeatSampler, in.MacroUV, bias(Uniforms->LODBias)).rgba;
         float3 hsvMacroTex = rgb2hsv(MacroTexColor.rgb);
         hsvMacroTex.b += (MacroTexColor.r - 0.1);
         hsvMacroTex = hsv2rgb(hsvMacroTex);
