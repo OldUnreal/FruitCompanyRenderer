@@ -905,7 +905,6 @@ class UFruCoReRenderDevice : public URenderDevice
 	//
 	INT                             NumInFlightFrames;
 	BOOL                            RendererSuspended;
-	
 
 	//
 	// Helper functions
