@@ -752,6 +752,7 @@ class UFruCoReRenderDevice : public URenderDevice
 
 	// 469 interface
 	void DrawGouraudTriangles(const FSceneNode* Frame, const FTextureInfo& Info, FTransTexture* const Pts, INT NumPts, DWORD PolyFlags, DWORD DataFlags, FSpanBuffer* Span);
+    void UpdateTextureRect( FTextureInfo& Info, INT U, INT V, INT UL, INT VL);
 	UBOOL SupportsTextureFormat(ETextureFormat Format);
     
     // 227 interface

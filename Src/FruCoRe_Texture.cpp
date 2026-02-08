@@ -206,3 +206,29 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
     Texture->UMult = 1.f / (Info.UScale * static_cast<FLOAT>(Info.USize));
     Texture->VMult = 1.f / (Info.VScale * static_cast<FLOAT>(Info.VSize));
 }
+
+#if UNREAL_TOURNAMENT_OLDUNREAL
+/*-----------------------------------------------------------------------------
+    UpdateTextureRect
+-----------------------------------------------------------------------------*/
+void UFruCoReRenderDevice::UpdateTextureRect(FTextureInfo& Info, INT U, INT V, INT UL, INT VL)
+{
+    if (UL <= 0 || VL <= 0 || Info.NumMips <= 0 || !Info.Mips[0] || !Info.Mips[0]->DataPtr)
+        return;
+    
+    CachedTexture* Texture = BindMap.FindRef(Info.CacheID);
+    if (!Texture || !Texture->Texture)
+        return;
+    
+    auto TextureFormat = TextureFormats.Find(Info.Format);
+    if (!TextureFormat)
+        return;
+    
+    const INT USize = Info.Mips[0]->USize;
+    const INT BytesPerRow = USize * TextureFormat->BlockSize;
+    BYTE* RectStart = Info.Mips[0]->DataPtr + (V * BytesPerRow) + (U * TextureFormat->BlockSize);
+    
+    Texture->Texture->replaceRegion(MTL::Region(U, V, 0, UL, VL, 1), 0, RectStart, BytesPerRow);
+    Info.bRealtimeChanged = 0;
+}
+#endif
