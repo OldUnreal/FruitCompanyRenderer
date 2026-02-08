@@ -64,6 +64,7 @@ class UFruCoReRenderDevice : public URenderDevice
     INT NumAASamples;
     FLOAT LODBias;
     FLOAT GammaOffset;
+    INT MaxAnisotropy;
 	BYTE FramebufferBpc;
     
     //
