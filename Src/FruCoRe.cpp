@@ -565,7 +565,6 @@ void UFruCoReRenderDevice::SetSceneNode(FSceneNode* Frame)
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::PrecacheTexture(FTextureInfo& Info, DWORD PolyFlags)
 {
-    BOOL bShouldDeleteTextureData;
     BYTE* TextureData;
 
     if (!Info.Texture || !UsePrecache)
@@ -595,29 +594,18 @@ void UFruCoReRenderDevice::PrecacheTexture(FTextureInfo& Info, DWORD PolyFlags)
 
     Info.Load();
 
-    bShouldDeleteTextureData = FALSE;
-    TextureData = nullptr;
-
     for (INT MipLevel = 0; MipLevel < Info.NumMips; ++MipLevel)
     {
         auto VSize = Info.Mips[MipLevel]->VSize;
         auto USize = Info.Mips[MipLevel]->USize;
 
         if (TextureFormat->ConversionFunction)
-        {
             TextureData = TextureFormat->ConversionFunction(Info, PolyFlags, MipLevel);
-            bShouldDeleteTextureData = TRUE;
-        }
         else
-        {
             TextureData = Info.Mips[MipLevel]->DataPtr;
-        }
 
         MetalTexture->replaceRegion(MTL::Region(0, 0, 0, USize, VSize, 1), MipLevel, TextureData, USize * TextureFormat->BlockSize);
     }
-
-    if (bShouldDeleteTextureData)
-        delete[] TextureData;
 
     CachedTexture* Texture = new CachedTexture;
     Texture->CacheID = Info.CacheID;

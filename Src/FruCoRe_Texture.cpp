@@ -22,6 +22,9 @@
     PF_Masked rendering) and one with the original palette[0] color (for all
     other polyflags).
 -----------------------------------------------------------------------------*/
+static BYTE* P8ScratchBuffer = nullptr;
+static INT P8ScratchBufferSize = 0;
+
 BYTE* P8ToRGBA8(FTextureInfo& Info, DWORD PolyFlags, INT MipLevel)
 {
     FColor  LocalPal[256];
@@ -35,16 +38,25 @@ BYTE* P8ToRGBA8(FTextureInfo& Info, DWORD PolyFlags, INT MipLevel)
     }
     
     auto Mip = Info.Mips[MipLevel];
-    auto Count = Mip->USize * Mip->VSize;
-    auto Ptr = new DWORD[Count];
-    
-    Info.Load();
-    for (auto i = 0; i < Count; i++)
+    INT Count = Mip->USize * Mip->VSize;
+    INT RequiredSize = Count * sizeof(DWORD);
+
+    if (RequiredSize > P8ScratchBufferSize)
     {
-        *Ptr++ = GET_COLOR_DWORD(Palette[Mip->DataPtr[i]]);
+        delete[] P8ScratchBuffer;
+        P8ScratchBuffer = new BYTE[RequiredSize];
+        P8ScratchBufferSize = RequiredSize;
+    }
+
+    DWORD* Ptr = reinterpret_cast<DWORD*>(P8ScratchBuffer);
+
+    Info.Load();
+    for (INT i = 0; i < Count; i++)
+    {
+        Ptr[i] = GET_COLOR_DWORD(Palette[Mip->DataPtr[i]]);
     }
     
-    return reinterpret_cast<BYTE*>(Ptr - Count);
+    return P8ScratchBuffer;
 }
 
 /*-----------------------------------------------------------------------------
@@ -163,7 +175,6 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
             if (TextureFormat && TextureFormat->ConversionFunction)
             {
                 TextureData = TextureFormat->ConversionFunction(Info, PolyFlags, MipLevel);
-                bShouldDeleteTextureData = TRUE;
             }
             else if (TextureFormat)
             {
