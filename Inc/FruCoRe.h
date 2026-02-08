@@ -32,6 +32,7 @@
 #define DRAWSIMPLE_INSTANCEDATA_SIZE 128
 #define DRAWSIMPLE_VERTEXBUFFER_SIZE (DRAWSIMPLE_INSTANCEDATA_SIZE * 6) // We always have 6 vertices per instance
 #define MAX_IN_FLIGHT_FRAMES 10
+#define MASKED_TEXTURE_TAG 4
 #define NUMBUFFERS 16
 
 #if UNREAL_TOURNAMENT_OLDUNREAL
@@ -66,6 +67,7 @@ class UFruCoReRenderDevice : public URenderDevice
     FLOAT GammaOffset;
     INT MaxAnisotropy;
     UBOOL ForceNoSmooth;
+    UBOOL UsePrecache;
 	BYTE FramebufferBpc;
     
     //
