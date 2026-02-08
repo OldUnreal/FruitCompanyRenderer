@@ -44,6 +44,9 @@ void UFruCoReRenderDevice::StaticConstructor()
     new(GetClass(),TEXT("GammaOffset"), RF_Public)UFloatProperty(CPP_PROPERTY(GammaOffset), TEXT("Options"), CPF_Config );
     new(GetClass(),TEXT("MaxAnisotropy"), RF_Public)UIntProperty(CPP_PROPERTY(MaxAnisotropy), TEXT("Options"), CPF_Config );
     new(GetClass(),TEXT("ForceNoSmooth"), RF_Public)UBoolProperty(CPP_PROPERTY(ForceNoSmooth), TEXT("Options"), CPF_Config );
+#if UNREAL_TOURNAMENT_OLDUNREAL
+    new(GetClass(),TEXT("UseLightmapAtlas"), RF_Public)UBoolProperty(CPP_PROPERTY(UseLightmapAtlas), TEXT("Options"), CPF_Config );
+#endif
 
 	UEnum* FramebufferBpcEnum = new(GetClass(), TEXT("FramebufferBpc")) UEnum(nullptr);
 	new(FramebufferBpcEnum->Names) FName(TEXT("8bpc"));
@@ -63,8 +66,9 @@ void UFruCoReRenderDevice::StaticConstructor()
     // 469-specific RenderDevice settings
 #if UNREAL_TOURNAMENT_OLDUNREAL
     HighDetailActors = true;
-    UseLightmapAtlas = false;
-    MaxTextureSize = 2048;
+    UseLightmapAtlas = true;
+    SupportsUpdateTextureRect = true;
+    MaxTextureSize = 8192; // Metal supports up to 16384; raise ceiling for lightmap atlas packing
 #endif
     
     // Frucore-specific settings
