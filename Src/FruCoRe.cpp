@@ -425,32 +425,35 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
         CommandEncoder->endEncoding();
     }
 
-    // Deferred drawable acquisition — gives compositor maximum time to release
+    // Deferred drawable acquisition — gives compositor maximum time to release.
+    // May return nil during window resize, minimize, or display sleep.
     Drawable = Layer->nextDrawable();
 
-	if (UseGammaCorrection)
-	{
-		ColorAttachment->setTexture(Drawable->texture());
-		CommandEncoder->release();
-		CommandEncoder = CommandBuffer->renderCommandEncoder(PassDescriptor);
-		CommandEncoder->setLabel(NS::String::string("GammaCorrect", NS::UTF8StringEncoding));
-		CommandEncoder->setRenderPipelineState(GammaCorrectPipelineState);
-		CommandEncoder->setFragmentTexture(GammaCorrectInputTexture, 0);
-		GlobalUniformsBuffer.BindBuffer(CommandEncoder);
-		CommandEncoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
-		CommandEncoder->endEncoding();
-	}
-	else
-	{
-		// No gamma: blit GammaCorrectInputTexture to drawable
-		auto BlitEncoder = CommandBuffer->blitCommandEncoder();
-		BlitEncoder->copyFromTexture(GammaCorrectInputTexture, Drawable->texture());
-		BlitEncoder->endEncoding();
-		BlitEncoder->release();
-	}
-    
-    if (Blit)
-        CommandBuffer->presentDrawable(Drawable);
+    if (Drawable)
+    {
+        if (UseGammaCorrection)
+        {
+            ColorAttachment->setTexture(Drawable->texture());
+            CommandEncoder->release();
+            CommandEncoder = CommandBuffer->renderCommandEncoder(PassDescriptor);
+            CommandEncoder->setLabel(NS::String::string("GammaCorrect", NS::UTF8StringEncoding));
+            CommandEncoder->setRenderPipelineState(GammaCorrectPipelineState);
+            CommandEncoder->setFragmentTexture(GammaCorrectInputTexture, 0);
+            GlobalUniformsBuffer.BindBuffer(CommandEncoder);
+            CommandEncoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
+            CommandEncoder->endEncoding();
+        }
+        else
+        {
+            auto BlitEncoder = CommandBuffer->blitCommandEncoder();
+            BlitEncoder->copyFromTexture(GammaCorrectInputTexture, Drawable->texture());
+            BlitEncoder->endEncoding();
+            BlitEncoder->release();
+        }
+
+        if (Blit)
+            CommandBuffer->presentDrawable(Drawable);
+    }
 
 	CommandBuffer->addCompletedHandler(^void( MTL::CommandBuffer* Buf ){
 			__sync_fetch_and_sub(&NumInFlightFrames, 1);
@@ -532,6 +535,13 @@ void UFruCoReRenderDevice::ReadPixels(FColor* Pixels)
 {
     check(!CommandEncoder);
     Drawable = Layer->nextDrawable();
+
+    if (!Drawable)
+    {
+        appMemzero(Pixels, StoredFX * StoredFY * sizeof(FColor));
+        return;
+    }
+
     CommandBuffer = CommandQueue->commandBuffer();
 
 	// Spawn a blit encoder to synchronize the CPU-accessible copy of the
