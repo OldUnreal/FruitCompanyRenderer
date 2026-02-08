@@ -297,7 +297,12 @@ void UFruCoReRenderDevice::DrawGouraudProgram::PopClipPlane()
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::DrawGouraudProgram::BuildCommonPipelineStates()
 {
-    SelectPipelineState(BLEND_None, OPT_None);
-    SelectPipelineState(BLEND_None, OPT_Modulated);
-    SelectPipelineState(BLEND_None, OPT_RenderFog);
+    const ShaderOptions CommonOpts[] = {
+        OPT_None, OPT_Modulated, OPT_RenderFog,
+    };
+    for (auto Opts : CommonOpts)
+    {
+        SelectPipelineState(BLEND_None, Opts);
+        SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(Opts | OPT_NoSmooth));
+    }
 }
