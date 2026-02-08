@@ -384,14 +384,14 @@ void UFruCoReRenderDevice::Lock(FPlane _FlashScale, FPlane _FlashFog, FPlane Scr
 
 	RendererSuspended = FALSE;
 	__sync_fetch_and_add(&NumInFlightFrames, 1);
-	
+
     SetDepthMode(DEPTH_Test_And_Write);
     DrawingWeapon = false;
     FlashScale = _FlashScale;
     FlashFog = _FlashFog;
-    Drawable = Layer->nextDrawable();
-    CommandBuffer = CommandQueue->commandBuffer();
 
+    // Drawable acquisition deferred to Unlock() to reduce nextDrawable() blocking
+    CommandBuffer = CommandQueue->commandBuffer();
     CreateCommandEncoder(CommandBuffer);
 }
 
@@ -402,7 +402,7 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
 {
 	if (RendererSuspended)
 		return;
-	
+
     SetProgram(SHADER_None);
     
     CommandEncoder->endEncoding();
@@ -414,7 +414,7 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
     
     if (UseAA)
     {
-		ColorAttachment->setTexture(UseGammaCorrection ? GammaCorrectInputTexture : Drawable->texture());
+		ColorAttachment->setTexture(GammaCorrectInputTexture);
 		ColorAttachment->setResolveTexture(nullptr);
         CommandEncoder->release();
         CommandEncoder = CommandBuffer->renderCommandEncoder(PassDescriptor);
@@ -424,6 +424,9 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
         CommandEncoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
         CommandEncoder->endEncoding();
     }
+
+    // Deferred drawable acquisition — gives compositor maximum time to release
+    Drawable = Layer->nextDrawable();
 
 	if (UseGammaCorrection)
 	{
@@ -436,6 +439,14 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
 		GlobalUniformsBuffer.BindBuffer(CommandEncoder);
 		CommandEncoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(6));
 		CommandEncoder->endEncoding();
+	}
+	else
+	{
+		// No gamma: blit GammaCorrectInputTexture to drawable
+		auto BlitEncoder = CommandBuffer->blitCommandEncoder();
+		BlitEncoder->copyFromTexture(GammaCorrectInputTexture, Drawable->texture());
+		BlitEncoder->endEncoding();
+		BlitEncoder->release();
 	}
     
     if (Blit)
@@ -678,10 +689,11 @@ void UFruCoReRenderDevice::SetProjection(FSceneNode *Frame, UBOOL bNearZ)
          StoredFY != Frame->FY ||
          StoredOriginX != Frame->XB ||
          StoredOriginY != Frame->YB);
+	auto CurrentDrawableSize = Layer->drawableSize();
 	const auto ChangedDrawableSize =
 		(!DepthTexture ||
-		 DepthTexture->width() != Drawable->texture()->width() ||
-		 DepthTexture->height() != Drawable->texture()->height());
+		 DepthTexture->width() != (NS::UInteger)CurrentDrawableSize.width ||
+		 DepthTexture->height() != (NS::UInteger)CurrentDrawableSize.height);
     
     if (!ChangedUniforms && !ChangedProjectionParams && !ChangedDrawableSize)
         return;
@@ -925,7 +937,7 @@ void UFruCoReRenderDevice::CreateCommandEncoder(MTL::CommandBuffer *Buffer, bool
     }
     else
     {
-        ColorAttachment->setTexture(UseGammaCorrection ? GammaCorrectInputTexture : Drawable->texture());
+        ColorAttachment->setTexture(GammaCorrectInputTexture);
         ColorAttachment->setStoreAction(MTL::StoreAction::StoreActionStore);
         DepthAttachment->setTexture(DepthTexture);
         DepthAttachment->setStoreAction(MTL::StoreAction::StoreActionStore);
