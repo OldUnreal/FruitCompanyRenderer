@@ -85,11 +85,11 @@ float4 fragment DrawComplexFragment
     texture2d< float, access::sample > FogMap           [[ texture(IDX_FogMap)        , function_constant(HasFogMap)        ]],
     texture2d< float, access::sample > DetailTexture    [[ texture(IDX_DetailTexture) , function_constant(HasDetailTexture) ]],
     texture2d< float, access::sample > MacroTexture     [[ texture(IDX_MacroTexture)  , function_constant(HasMacroTexture)  ]],
+    sampler LinearRepeatSampler                         [[ sampler(IDX_SamplerLinearRepeat)                                ]],
     device const GlobalUniforms* Uniforms               [[ buffer(IDX_Uniforms)                                             ]]
 )
 {
-    constexpr sampler s(address::repeat, filter::linear);
-    float4 Color = DiffuseTexture.sample(s, in.DiffuseUV, bias(Uniforms->LODBias)).rgba;
+    float4 Color = DiffuseTexture.sample(LinearRepeatSampler, in.DiffuseUV, bias(Uniforms->LODBias)).rgba;
     
     Color = ApplyPolyFlags(Color, float4(1.0));
     
@@ -98,7 +98,7 @@ float4 fragment DrawComplexFragment
     
     if (HasLightMap)
     {
-        LightColor = LightMap.sample(s, in.LightMapUV, bias(Uniforms->LODBias)).bgra;
+        LightColor = LightMap.sample(LinearRepeatSampler, in.LightMapUV, bias(Uniforms->LODBias)).bgra;
         LightColor.rgb = LightColor.rgb * Uniforms->LightMapFactor;
         LightColor.a = 1.0;
     }
@@ -120,7 +120,7 @@ float4 fragment DrawComplexFragment
             bNear = clamp(0.65 - NearZ, 0.0, 1.0);
             if (bNear > 0.0)
             {
-                DetailTexColor = DetailTexture.sample(s, in.DetailUV * DetailScale, bias(Uniforms->LODBias));
+                DetailTexColor = DetailTexture.sample(LinearRepeatSampler, in.DetailUV * DetailScale, bias(Uniforms->LODBias));
                 
                 float3 hsvDetailTex = rgb2hsv(DetailTexColor.rgb); // cool idea Han :)
                 hsvDetailTex.b += (DetailTexColor.r - 0.1);
@@ -134,7 +134,7 @@ float4 fragment DrawComplexFragment
     
     if (HasMacroTexture)
     {
-        float4 MacroTexColor = MacroTexture.sample(s, in.MacroUV, bias(Uniforms->LODBias)).rgba;
+        float4 MacroTexColor = MacroTexture.sample(LinearRepeatSampler, in.MacroUV, bias(Uniforms->LODBias)).rgba;
         MacroTexColor = ApplyPolyFlags(MacroTexColor, float4(1.0));
         float3 hsvMacroTex = rgb2hsv(MacroTexColor.rgb);
         hsvMacroTex.b += (MacroTexColor.r - 0.1);
@@ -146,7 +146,7 @@ float4 fragment DrawComplexFragment
     float4 FogColor = float4(0.0);
     if (HasFogMap)
     {
-        FogColor = FogMap.sample(s, in.FogMapUV, bias(Uniforms->LODBias));
+        FogColor = FogMap.sample(LinearRepeatSampler, in.FogMapUV, bias(Uniforms->LODBias));
         FogColor.rgb *= 2.0;
     }
     

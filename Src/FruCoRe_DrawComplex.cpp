@@ -96,6 +96,8 @@ void UFruCoReRenderDevice::DrawComplexSurface(FSceneNode *Frame, FSurfaceInfo &S
         SetTextureHelper(this, DrawData, IDX_MacroTexture, *Surface.MacroTexture, PolyFlags, 0.0, &DrawData->MacroUV, &DrawData->MacroInfo);
         Options |= OPT_MacroTexture;
     }
+    
+    SetSamplerState(IDX_SamplerLinearRepeat, SamplerLinearRepeat);
         
     const auto FlatColor = Surface.FlatColor;
     DrawData->SurfaceXAxis = simd::make_float4(Facet.MapCoords.XAxis.X, Facet.MapCoords.XAxis.Y, Facet.MapCoords.XAxis.Z, Facet.MapCoords.XAxis | Facet.MapCoords.Origin);

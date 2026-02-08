@@ -45,12 +45,12 @@ vertex TileVertexOutput DrawTileVertex
 float4 fragment DrawTileFragment
 (
     TileVertexOutput in [[stage_in]],
-    texture2d< float, access::sample > tex  [[ texture(IDX_DiffuseTexture) ]],
-    device const GlobalUniforms* Uniforms   [[ buffer(IDX_Uniforms)        ]]
+    texture2d< float, access::sample > tex  [[ texture(IDX_DiffuseTexture)      ]],
+    sampler LinearRepeatSampler             [[ sampler(IDX_SamplerLinearRepeat) ]],
+    sampler NearestClampSampler             [[ sampler(IDX_SamplerNearestClamp) ]],
+    device const GlobalUniforms* Uniforms   [[ buffer(IDX_Uniforms)             ]]
 )
 {
-    constexpr sampler LinearRepeatSampler( address::repeat, filter::linear );
-    constexpr sampler NearestClampSampler(address::clamp_to_edge, filter::nearest, filter::nearest);
     float4 Color = ApplyPolyFlags(tex.sample(NoSmooth ? NearestClampSampler : LinearRepeatSampler, in.UV, bias(Uniforms->LODBias)).rgba, float4(1.0));
     float4 TotalColor = Color * in.DrawColor;
 	if (!IsModulated)

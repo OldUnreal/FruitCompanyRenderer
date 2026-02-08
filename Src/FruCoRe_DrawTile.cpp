@@ -44,6 +44,8 @@ void UFruCoReRenderDevice::DrawTile(FSceneNode* Frame, FTextureInfo& Info, FLOAT
     SetDepthMode(((PolyFlags & PF_Occlude) == PF_Occlude) ? DEPTH_Test_And_Write : DEPTH_Test_No_Write);
         
     SetTexture(IDX_DiffuseTexture, Info, PolyFlags, 0.f);
+    SetSamplerState(IDX_SamplerLinearRepeat, SamplerLinearRepeat);
+    SetSamplerState(IDX_SamplerNearestClamp, SamplerNearestClamp);
     const auto Texture = BoundTextures[IDX_DiffuseTexture];
     
     auto InstanceData = Shader->InstanceDataBuffer.GetCurrentElementPtr();

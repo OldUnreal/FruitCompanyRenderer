@@ -764,10 +764,12 @@ class UFruCoReRenderDevice : public URenderDevice
     static BlendMode GetBlendMode(DWORD PolyFlags);
     void SetDepthMode(DepthMode Mode);
     void SetTexture(INT TexNum, FTextureInfo& Info, DWORD PolyFlags, FLOAT PanBias);
+    void SetSamplerState(INT SamplerIndex, MTL::SamplerState* State);
     void SetProjection(FSceneNode* Frame, UBOOL bNearZ);
     void CreateRenderTargets();
     void CreateMultisampleRenderTargets();
     void RegisterTextureFormats();
+    void CreateSamplerStates();
     void CreateCommandEncoder(MTL::CommandBuffer* Buffer, bool ClearDepthBuffer=true, bool ClearColorBuffer=true);
     MTL::Library* GetShaderLibrary();
     void SetPipelineState(const MTL::RenderPipelineState* State);
@@ -849,6 +851,10 @@ class UFruCoReRenderDevice : public URenderDevice
         FCacheID( QWORD InValue ) : TDataWrapper(InValue) {}
     };
     TMap<FCacheID, CachedTexture*>     BindMap;
+
+    MTL::SamplerState*             SamplerLinearRepeat{nullptr};
+    MTL::SamplerState*             SamplerNearestClamp{nullptr};
+    MTL::SamplerState*             BoundSamplers[IDX_SamplerMax]{};
     
     // Per-frame state
     const MTL::RenderPipelineState* ActivePipelineState{};
