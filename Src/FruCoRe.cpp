@@ -44,6 +44,7 @@ void UFruCoReRenderDevice::StaticConstructor()
     new(GetClass(),TEXT("GammaOffset"), RF_Public)UFloatProperty(CPP_PROPERTY(GammaOffset), TEXT("Options"), CPF_Config );
     new(GetClass(),TEXT("MaxAnisotropy"), RF_Public)UIntProperty(CPP_PROPERTY(MaxAnisotropy), TEXT("Options"), CPF_Config );
     new(GetClass(),TEXT("ForceNoSmooth"), RF_Public)UBoolProperty(CPP_PROPERTY(ForceNoSmooth), TEXT("Options"), CPF_Config );
+    new(GetClass(),TEXT("UsePrecache"), RF_Public)UBoolProperty(CPP_PROPERTY(UsePrecache), TEXT("Options"), CPF_Config );
 #if UNREAL_TOURNAMENT_OLDUNREAL
     new(GetClass(),TEXT("UseLightmapAtlas"), RF_Public)UBoolProperty(CPP_PROPERTY(UseLightmapAtlas), TEXT("Options"), CPF_Config );
 #endif
@@ -68,7 +69,7 @@ void UFruCoReRenderDevice::StaticConstructor()
     HighDetailActors = true;
     UseLightmapAtlas = true;
     SupportsUpdateTextureRect = true;
-    MaxTextureSize = 8192; // Metal supports up to 16384; raise ceiling for lightmap atlas packing
+    MaxTextureSize = 8192; // rX: Metal supports up to 16384; raise ceiling for lightmap atlas packing. No real downside.
 #endif
     
     // Frucore-specific settings
@@ -82,6 +83,7 @@ void UFruCoReRenderDevice::StaticConstructor()
     GammaOffset = 0.f;
     MaxAnisotropy = 0;
     ForceNoSmooth = 0;
+    UsePrecache = 0;
     NumAASamples = 4;
 	FramebufferBpc = FB_BPC_10bit; 
 }
@@ -354,6 +356,9 @@ void UFruCoReRenderDevice::Flush(INT AllowPrecache)
 		delete Tex;
     }
     BindMap.Empty();
+
+    if (AllowPrecache && UsePrecache && !GIsEditor)
+        PrecacheOnFlip = 1;
 }
 
 /*-----------------------------------------------------------------------------
@@ -560,6 +565,69 @@ void UFruCoReRenderDevice::SetSceneNode(FSceneNode* Frame)
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::PrecacheTexture(FTextureInfo& Info, DWORD PolyFlags)
 {
+    BOOL bShouldDeleteTextureData;
+    BYTE* TextureData;
+
+    if (!Info.Texture || !UsePrecache)
+        return;
+
+    if ((PolyFlags & PF_Masked) && Info.Format == TEXF_P8)
+        Info.CacheID |= MASKED_TEXTURE_TAG;
+
+    if (BindMap.FindRef(Info.CacheID))
+        return;
+
+    auto TextureFormat = TextureFormats.Find(Info.Format);
+    if (!TextureFormat)
+        return;
+
+    MTL::TextureDescriptor* Desc = MTL::TextureDescriptor::alloc()->init();
+    Desc->setWidth(Info.USize);
+    Desc->setHeight(Info.VSize);
+    Desc->setTextureType(MTL::TextureType2D);
+    Desc->setStorageMode(MTL::StorageModeShared);
+    Desc->setUsage(MTL::ResourceUsageSample | MTL::ResourceUsageRead);
+    Desc->setPixelFormat(TextureFormat->MetalFormat);
+    Desc->setMipmapLevelCount(Info.NumMips);
+
+    MTL::Texture* MetalTexture = Device->newTexture(Desc);
+    Desc->release();
+
+    Info.Load();
+
+    bShouldDeleteTextureData = FALSE;
+    TextureData = nullptr;
+
+    for (INT MipLevel = 0; MipLevel < Info.NumMips; ++MipLevel)
+    {
+        auto VSize = Info.Mips[MipLevel]->VSize;
+        auto USize = Info.Mips[MipLevel]->USize;
+
+        if (TextureFormat->ConversionFunction)
+        {
+            TextureData = TextureFormat->ConversionFunction(Info, PolyFlags, MipLevel);
+            bShouldDeleteTextureData = TRUE;
+        }
+        else
+        {
+            TextureData = Info.Mips[MipLevel]->DataPtr;
+        }
+
+        MetalTexture->replaceRegion(MTL::Region(0, 0, 0, USize, VSize, 1), MipLevel, TextureData, USize * TextureFormat->BlockSize);
+    }
+
+    if (bShouldDeleteTextureData)
+        delete[] TextureData;
+
+    CachedTexture* Texture = new CachedTexture;
+    Texture->CacheID = Info.CacheID;
+    Texture->Texture = MetalTexture;
+#if UNREAL_TOURNAMENT_OLDUNREAL
+    Texture->RealTimeChangeCount = Info.Texture ? Info.Texture->RealtimeChangeCount : 0;
+#else
+    Texture->RealTimeChangeCount = 0;
+#endif
+    BindMap.Set(Info.CacheID, Texture);
 }
 
 /*-----------------------------------------------------------------------------

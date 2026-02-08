@@ -73,7 +73,6 @@ void UFruCoReRenderDevice::RegisterTextureFormats()
     Palette[0].A. FixCacheID ensures that these two copies have different
     cache IDs.
 -----------------------------------------------------------------------------*/
-#define MASKED_TEXTURE_TAG 4
 static void FixCacheID(FTextureInfo& Info, DWORD PolyFlags)
 {
     if ((PolyFlags & PF_Masked) && Info.Format == TEXF_P8)
