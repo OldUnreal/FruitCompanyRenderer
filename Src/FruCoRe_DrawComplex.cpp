@@ -161,14 +161,21 @@ void UFruCoReRenderDevice::DrawComplexSurface(FSceneNode *Frame, FSurfaceInfo &S
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::DrawComplexProgram::BuildCommonPipelineStates()
 {
-    SelectPipelineState(BLEND_None, OPT_None);
-    SelectPipelineState(BLEND_None, OPT_Masked);
-    SelectPipelineState(BLEND_None, OPT_LightMap);
-    SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(OPT_LightMap|OPT_Masked));
-    SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(OPT_LightMap|OPT_FogMap));
-    SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(OPT_LightMap|OPT_FogMap|OPT_Masked));
-    SelectPipelineState(BLEND_None, OPT_DetailTexture);
-    SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(OPT_DetailTexture|OPT_LightMap));
-    SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(OPT_DetailTexture|OPT_LightMap|OPT_FogMap));
-    SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(OPT_DetailTexture|OPT_MacroTexture|OPT_LightMap));
+    const ShaderOptions CommonOpts[] = {
+        OPT_None,
+        OPT_Masked,
+        OPT_LightMap,
+        static_cast<ShaderOptions>(OPT_LightMap|OPT_Masked),
+        static_cast<ShaderOptions>(OPT_LightMap|OPT_FogMap),
+        static_cast<ShaderOptions>(OPT_LightMap|OPT_FogMap|OPT_Masked),
+        OPT_DetailTexture,
+        static_cast<ShaderOptions>(OPT_DetailTexture|OPT_LightMap),
+        static_cast<ShaderOptions>(OPT_DetailTexture|OPT_LightMap|OPT_FogMap),
+        static_cast<ShaderOptions>(OPT_DetailTexture|OPT_MacroTexture|OPT_LightMap),
+    };
+    for (auto Opts : CommonOpts)
+    {
+        SelectPipelineState(BLEND_None, Opts);
+        SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(Opts | OPT_NoSmooth));
+    }
 }

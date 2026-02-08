@@ -390,8 +390,9 @@ void UFruCoReRenderDevice::Lock(FPlane _FlashScale, FPlane _FlashFog, FPlane Scr
     FlashScale = _FlashScale;
     FlashFog = _FlashFog;
 
-    // Drawable acquisition deferred to Unlock() to reduce nextDrawable() blocking
-    CommandBuffer = CommandQueue->commandBuffer();
+    // Drawable acquisition deferred to Unlock() to reduce nextDrawable() blocking.
+    // Unretained: we manage resource lifetimes ourselves, skip reference counting overhead.
+    CommandBuffer = CommandQueue->commandBufferWithUnretainedReferences();
     CreateCommandEncoder(CommandBuffer);
 }
 

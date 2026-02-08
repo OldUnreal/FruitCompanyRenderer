@@ -89,8 +89,12 @@ void UFruCoReRenderDevice::DrawTile(FSceneNode* Frame, FTextureInfo& Info, FLOAT
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::DrawTileProgram::BuildCommonPipelineStates()
 {
-    SelectPipelineState(BLEND_None, OPT_None);
-    SelectPipelineState(BLEND_None, OPT_Masked);
-    SelectPipelineState(BLEND_None, OPT_Modulated);
-    SelectPipelineState(BLEND_None, OPT_AlphaBlended);
+    const ShaderOptions CommonOpts[] = {
+        OPT_None, OPT_Masked, OPT_Modulated, OPT_AlphaBlended,
+    };
+    for (auto Opts : CommonOpts)
+    {
+        SelectPipelineState(BLEND_None, Opts);
+        SelectPipelineState(BLEND_None, static_cast<ShaderOptions>(Opts | OPT_NoSmooth));
+    }
 }

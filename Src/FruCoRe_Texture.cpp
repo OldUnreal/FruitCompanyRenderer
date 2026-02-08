@@ -101,6 +101,23 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
 {
     FixCacheID(Info, PolyFlags);
     
+    // Fast path: skip hash lookup if same texture is already bound and unchanged
+    CachedTexture* Bound = BoundTextures[TexNum];
+    if (Bound && Bound->CacheID == Info.CacheID
+#if UNREAL_TOURNAMENT_OLDUNREAL
+        && !Info.NeedsRealtimeUpdate(Bound->RealTimeChangeCount)
+#else
+        && !Info.bRealtimeChanged
+#endif
+    )
+    {
+        Bound->UPan  = Info.Pan.X + PanBias * Info.UScale;
+        Bound->VPan  = Info.Pan.Y + PanBias * Info.VScale;
+        Bound->UMult = 1.f / (Info.UScale * static_cast<FLOAT>(Info.USize));
+        Bound->VMult = 1.f / (Info.VScale * static_cast<FLOAT>(Info.VSize));
+        return;
+    }
+    
     CachedTexture* Texture = BindMap.FindRef(Info.CacheID);
 
 #if UNREAL_TOURNAMENT_OLDUNREAL
