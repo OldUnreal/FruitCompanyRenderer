@@ -86,10 +86,11 @@ float4 fragment DrawComplexFragment
     texture2d< float, access::sample > DetailTexture    [[ texture(IDX_DetailTexture) , function_constant(HasDetailTexture) ]],
     texture2d< float, access::sample > MacroTexture     [[ texture(IDX_MacroTexture)  , function_constant(HasMacroTexture)  ]],
     sampler LinearRepeatSampler                         [[ sampler(IDX_SamplerLinearRepeat)                                ]],
+    sampler NearestRepeatSampler                        [[ sampler(IDX_SamplerNearestRepeat)                              ]],
     device const GlobalUniforms* Uniforms               [[ buffer(IDX_Uniforms)                                             ]]
 )
 {
-    float4 Color = DiffuseTexture.sample(LinearRepeatSampler, in.DiffuseUV, bias(Uniforms->LODBias)).rgba;
+    float4 Color = DiffuseTexture.sample(NoSmooth ? NearestRepeatSampler : LinearRepeatSampler, in.DiffuseUV, bias(Uniforms->LODBias)).rgba;
     
     Color = ApplyPolyFlags(Color, float4(1.0));
     

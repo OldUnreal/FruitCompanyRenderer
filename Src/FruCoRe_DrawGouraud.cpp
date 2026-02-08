@@ -222,6 +222,9 @@ void UFruCoReRenderDevice::DrawGouraudProgram::PrepareDrawCall(FSceneNode* Frame
     
     GouraudInstanceData* Data = InstanceDataBuffer.GetCurrentElementPtr();
     
+    if (RenDev->ForceNoSmooth)
+        PolyFlags |= PF_NoSmooth;
+    
     LastShaderOptions = OPT_None;
     PolyFlags = RenDev->GetPolyFlagsAndShaderOptions(PolyFlags, LastShaderOptions);
 
@@ -261,6 +264,7 @@ void UFruCoReRenderDevice::DrawGouraudProgram::PrepareDrawCall(FSceneNode* Frame
     }
     
     RenDev->SetSamplerState(IDX_SamplerLinearRepeat, RenDev->SamplerLinearRepeat);
+    RenDev->SetSamplerState(IDX_SamplerNearestRepeat, RenDev->SamplerNearestRepeat);
     
     SelectPipelineState(GetBlendMode(PolyFlags), static_cast<ShaderOptions>(LastShaderOptions));
     RenDev->SetDepthMode(((PolyFlags & PF_Occlude) == PF_Occlude) ? DEPTH_Test_And_Write : DEPTH_Test_No_Write);

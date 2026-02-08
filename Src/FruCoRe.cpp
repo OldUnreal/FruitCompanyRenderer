@@ -43,6 +43,7 @@ void UFruCoReRenderDevice::StaticConstructor()
     new(GetClass(),TEXT("LODBias"), RF_Public)UFloatProperty(CPP_PROPERTY(LODBias), TEXT("Options"), CPF_Config );
     new(GetClass(),TEXT("GammaOffset"), RF_Public)UFloatProperty(CPP_PROPERTY(GammaOffset), TEXT("Options"), CPF_Config );
     new(GetClass(),TEXT("MaxAnisotropy"), RF_Public)UIntProperty(CPP_PROPERTY(MaxAnisotropy), TEXT("Options"), CPF_Config );
+    new(GetClass(),TEXT("ForceNoSmooth"), RF_Public)UBoolProperty(CPP_PROPERTY(ForceNoSmooth), TEXT("Options"), CPF_Config );
 
 	UEnum* FramebufferBpcEnum = new(GetClass(), TEXT("FramebufferBpc")) UEnum(nullptr);
 	new(FramebufferBpcEnum->Names) FName(TEXT("8bpc"));
@@ -76,6 +77,7 @@ void UFruCoReRenderDevice::StaticConstructor()
     LODBias = 0.f;
     GammaOffset = 0.f;
     MaxAnisotropy = 0;
+    ForceNoSmooth = 0;
     NumAASamples = 4;
 	FramebufferBpc = FB_BPC_10bit; 
 }
@@ -321,7 +323,7 @@ void UFruCoReRenderDevice::Exit()
         if (Tex)
             Tex->release();
     }
-    for (auto Sampler : {SamplerLinearRepeat, SamplerNearestClamp})
+    for (auto Sampler : {SamplerLinearRepeat, SamplerNearestClamp, SamplerNearestRepeat})
     {
         if (Sampler)
             Sampler->release();
@@ -791,13 +793,14 @@ void UFruCoReRenderDevice::CreateMultisampleRenderTargets()
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::CreateSamplerStates()
 {
-    for (auto Sampler : {SamplerLinearRepeat, SamplerNearestClamp})
+    for (auto Sampler : {SamplerLinearRepeat, SamplerNearestClamp, SamplerNearestRepeat})
     {
         if (Sampler)
             Sampler->release();
     }
     SamplerLinearRepeat = nullptr;
     SamplerNearestClamp = nullptr;
+    SamplerNearestRepeat = nullptr;
     
     if (!Device)
         return;
@@ -814,15 +817,25 @@ void UFruCoReRenderDevice::CreateSamplerStates()
     SamplerLinearRepeat = Device->newSamplerState(LinearDescriptor);
     LinearDescriptor->release();
     
-    auto NearestDescriptor = MTL::SamplerDescriptor::alloc()->init();
-    NearestDescriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
-    NearestDescriptor->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
-    NearestDescriptor->setMinFilter(MTL::SamplerMinMagFilterNearest);
-    NearestDescriptor->setMagFilter(MTL::SamplerMinMagFilterNearest);
-    NearestDescriptor->setMipFilter(MTL::SamplerMipFilterNearest);
-    NearestDescriptor->setMaxAnisotropy(1);
-    SamplerNearestClamp = Device->newSamplerState(NearestDescriptor);
-    NearestDescriptor->release();
+    auto NearestClampDescriptor = MTL::SamplerDescriptor::alloc()->init();
+    NearestClampDescriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
+    NearestClampDescriptor->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
+    NearestClampDescriptor->setMinFilter(MTL::SamplerMinMagFilterNearest);
+    NearestClampDescriptor->setMagFilter(MTL::SamplerMinMagFilterNearest);
+    NearestClampDescriptor->setMipFilter(MTL::SamplerMipFilterNearest);
+    NearestClampDescriptor->setMaxAnisotropy(1);
+    SamplerNearestClamp = Device->newSamplerState(NearestClampDescriptor);
+    NearestClampDescriptor->release();
+    
+    auto NearestRepeatDescriptor = MTL::SamplerDescriptor::alloc()->init();
+    NearestRepeatDescriptor->setSAddressMode(MTL::SamplerAddressModeRepeat);
+    NearestRepeatDescriptor->setTAddressMode(MTL::SamplerAddressModeRepeat);
+    NearestRepeatDescriptor->setMinFilter(MTL::SamplerMinMagFilterNearest);
+    NearestRepeatDescriptor->setMagFilter(MTL::SamplerMinMagFilterNearest);
+    NearestRepeatDescriptor->setMipFilter(MTL::SamplerMipFilterNearest);
+    NearestRepeatDescriptor->setMaxAnisotropy(1);
+    SamplerNearestRepeat = Device->newSamplerState(NearestRepeatDescriptor);
+    NearestRepeatDescriptor->release();
 }
 
 /*-----------------------------------------------------------------------------

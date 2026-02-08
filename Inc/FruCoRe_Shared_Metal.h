@@ -48,6 +48,7 @@ enum SamplerIndices
 {
     IDX_SamplerLinearRepeat,
     IDX_SamplerNearestClamp,
+    IDX_SamplerNearestRepeat,
     IDX_SamplerMax
 };
 

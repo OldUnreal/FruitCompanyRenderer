@@ -67,6 +67,9 @@ void UFruCoReRenderDevice::DrawComplexSurface(FSceneNode *Frame, FSurfaceInfo &S
     
     auto DrawData = Shader->InstanceDataBuffer.GetCurrentElementPtr();
     
+    if (ForceNoSmooth)
+        Surface.PolyFlags |= PF_NoSmooth;
+    
     DWORD Options = OPT_None;
     const auto PolyFlags = GetPolyFlagsAndShaderOptions(Surface.PolyFlags, Options);
     
@@ -98,6 +101,7 @@ void UFruCoReRenderDevice::DrawComplexSurface(FSceneNode *Frame, FSurfaceInfo &S
     }
     
     SetSamplerState(IDX_SamplerLinearRepeat, SamplerLinearRepeat);
+    SetSamplerState(IDX_SamplerNearestRepeat, SamplerNearestRepeat);
         
     const auto FlatColor = Surface.FlatColor;
     DrawData->SurfaceXAxis = simd::make_float4(Facet.MapCoords.XAxis.X, Facet.MapCoords.XAxis.Y, Facet.MapCoords.XAxis.Z, Facet.MapCoords.XAxis | Facet.MapCoords.Origin);
