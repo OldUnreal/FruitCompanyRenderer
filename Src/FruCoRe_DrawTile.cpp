@@ -20,6 +20,9 @@ void UFruCoReRenderDevice::DrawTile(FSceneNode* Frame, FTextureInfo& Info, FLOAT
     SetProgram(SHADER_Tile);
     auto Shader = dynamic_cast<DrawTileProgram*>(Shaders[SHADER_Tile]);
 
+    if (ForceNoSmooth)
+        PolyFlags |= PF_NoSmooth;
+    
     DWORD Options = OPT_None;
     PolyFlags = GetPolyFlagsAndShaderOptions(PolyFlags, Options, true);
     

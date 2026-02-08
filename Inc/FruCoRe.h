@@ -65,6 +65,7 @@ class UFruCoReRenderDevice : public URenderDevice
     FLOAT LODBias;
     FLOAT GammaOffset;
     INT MaxAnisotropy;
+    UBOOL ForceNoSmooth;
 	BYTE FramebufferBpc;
     
     //
@@ -854,6 +855,7 @@ class UFruCoReRenderDevice : public URenderDevice
 
     MTL::SamplerState*             SamplerLinearRepeat{nullptr};
     MTL::SamplerState*             SamplerNearestClamp{nullptr};
+    MTL::SamplerState*             SamplerNearestRepeat{nullptr};
     MTL::SamplerState*             BoundSamplers[IDX_SamplerMax]{};
     
     // Per-frame state
