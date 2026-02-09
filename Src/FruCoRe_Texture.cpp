@@ -51,10 +51,19 @@ BYTE* P8ToRGBA8(FTextureInfo& Info, DWORD PolyFlags, INT MipLevel)
     DWORD* Ptr = reinterpret_cast<DWORD*>(P8ScratchBuffer);
 
     Info.Load();
-    for (INT i = 0; i < Count; i++)
+    const BYTE* Src = Mip->DataPtr;
+
+    INT i = 0;
+    const INT Count4 = Count & ~3;
+    for (; i < Count4; i += 4)
     {
-        Ptr[i] = GET_COLOR_DWORD(Palette[Mip->DataPtr[i]]);
+        Ptr[i]   = GET_COLOR_DWORD(Palette[Src[i]]);
+        Ptr[i+1] = GET_COLOR_DWORD(Palette[Src[i+1]]);
+        Ptr[i+2] = GET_COLOR_DWORD(Palette[Src[i+2]]);
+        Ptr[i+3] = GET_COLOR_DWORD(Palette[Src[i+3]]);
     }
+    for (; i < Count; i++)
+        Ptr[i] = GET_COLOR_DWORD(Palette[Src[i]]);
     
     return P8ScratchBuffer;
 }
