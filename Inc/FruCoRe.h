@@ -562,6 +562,8 @@ class UFruCoReRenderDevice : public URenderDevice
             auto State = PipelineStates.Find(Key);
             if (State)
             {
+                CachedStateKey = Key;
+                CachedState = *State;
                 RenDev->SetPipelineState(*State);
                 return;
             }
@@ -592,6 +594,9 @@ class UFruCoReRenderDevice : public URenderDevice
             
             State = PipelineStates.Find(Key);
             check(State);
+
+            CachedStateKey = Key;
+            CachedState = *State;
             
             RenDev->SetPipelineState(*State);
         }
