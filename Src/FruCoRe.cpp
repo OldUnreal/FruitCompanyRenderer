@@ -314,9 +314,20 @@ void UFruCoReRenderDevice::InitShaders()
 	SetRes
 -----------------------------------------------------------------------------*/
 UBOOL UFruCoReRenderDevice::SetRes(INT NewX, INT NewY, INT NewColorBytes, UBOOL Fullscreen)
-{ 
-	Viewport->ResizeViewport( Fullscreen ? (BLIT_Fullscreen|BLIT_Metal) : (BLIT_HardwarePaint|BLIT_Metal), NewX, NewY, NewColorBytes );	
-	return TRUE; 
+{
+	// Drain the GPU pipeline before changing resolution/fullscreen state.
+	// Command buffers use unretained references, so in-flight buffers
+	// would reference freed render targets after CreateRenderTargets runs.
+	if (CommandQueue)
+	{
+		MTL::CommandBuffer* FenceBuffer = CommandQueue->commandBuffer();
+		FenceBuffer->commit();
+		FenceBuffer->waitUntilCompleted();
+		FenceBuffer->release();
+	}
+
+	Viewport->ResizeViewport( Fullscreen ? (BLIT_Fullscreen|BLIT_Metal) : (BLIT_HardwarePaint|BLIT_Metal), NewX, NewY, NewColorBytes );
+	return TRUE;
 }
 
 /*-----------------------------------------------------------------------------
@@ -711,9 +722,6 @@ void UFruCoReRenderDevice::SetProjection(FSceneNode *Frame, UBOOL bNearZ)
     
     UniformsChanged = FALSE;
     
-    // If we're doing this in the middle of a frame, we need to switch to a
-    // different buffer. This way, all of our in-flight draw calls will still
-    // use the old projection matrix and uniforms
     auto OldProgram = ActiveProgram;
     if (CommandEncoder)
     {
@@ -721,6 +729,15 @@ void UFruCoReRenderDevice::SetProjection(FSceneNode *Frame, UBOOL bNearZ)
         GlobalUniformsBuffer.Signal(CommandBuffer);
         GlobalUniformsBuffer.Rotate(Device, CommandEncoder);
         GlobalUniformsBuffer.Advance(1);
+        
+        // End the encoder before freeing render targets so it doesn't
+        // reference textures that CreateRenderTargets is about to release.
+        if (ChangedProjectionParams || ChangedDrawableSize)
+        {
+            CommandEncoder->endEncoding();
+            CommandEncoder->release();
+            CommandEncoder = nullptr;
+        }
     }
     
 #if UNREAL_TOURNAMENT_OLDUNREAL
@@ -746,7 +763,6 @@ void UFruCoReRenderDevice::SetProjection(FSceneNode *Frame, UBOOL bNearZ)
     
     GlobalUniforms->ProjectionMatrix = simd_matrix_from_rows(
         (simd::float4){ InvFovTan, 0.f, 0.f, 0.f },
-        // The Metal coordinate system is left-handed so we flip the Y axis here!
         (simd::float4){ 0.f, -InvFovTan * Aspect, 0.f, 0.f },
         (simd::float4){ 0.f, 0.f, zFar / (zFar - zNear), -zFar * zNear / (zFar - zNear) },
         (simd::float4){ 0.f, 0.f, 1.f, 0.f }
@@ -765,26 +781,18 @@ void UFruCoReRenderDevice::SetProjection(FSceneNode *Frame, UBOOL bNearZ)
     GlobalUniforms->LightMapFactor = OneXBlending ? 2.f : 4.f;
 	GlobalUniforms->LightColorIntensity = ActorXBlending ? 1.f : 1.5f;
 
-    // Push to the GPU
     GlobalUniformsBuffer.BufferData(true);
-    
-    if (CommandEncoder)
-    {
-        if (ChangedProjectionParams)
-        {
-            CommandEncoder->endEncoding();
-            CommandEncoder->release();
-            CreateCommandEncoder(CommandBuffer, false, false);
-        }
-        SetProgram(OldProgram);
-    }
-    
-    // debugf(TEXT("Frucore: Set projection matrix"));
-    
+
     if (ChangedDrawableSize)
         CreateRenderTargets();
     if (UseAA && (!MultisampleTexture || MSAASettingsChanged || ChangedDrawableSize))
         CreateMultisampleRenderTargets();
+    
+    if (!CommandEncoder && CommandBuffer)
+        CreateCommandEncoder(CommandBuffer, false, false);
+    
+    if (CommandEncoder)
+        SetProgram(OldProgram);
 }
 
 /*-----------------------------------------------------------------------------
