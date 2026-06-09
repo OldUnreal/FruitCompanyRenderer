@@ -777,6 +777,7 @@ class UFruCoReRenderDevice : public URenderDevice
     void SetProjection(FSceneNode* Frame, UBOOL bNearZ);
     void CreateRenderTargets();
     void CreateMultisampleRenderTargets();
+    void SyncLayerDrawableSize();
     void RegisterTextureFormats();
     void CreateSamplerStates();
     void CreateCommandEncoder(MTL::CommandBuffer* Buffer, bool ClearDepthBuffer=true, bool ClearColorBuffer=true);

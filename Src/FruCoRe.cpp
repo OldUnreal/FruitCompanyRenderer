@@ -262,6 +262,7 @@ UBOOL UFruCoReRenderDevice::Init(UViewport* InViewport, INT NewX, INT NewY, INT 
     MSAAComposePipelineState = BuildPostprocessPipelineState("MSAAComposeVertex", "MSAAComposeFragment", "MSAA Compose");
     GammaCorrectPipelineState = BuildPostprocessPipelineState("GammaCorrectVertex", "GammaCorrectFragment", "GammaCorrect");
     
+    SyncLayerDrawableSize();
     CreateRenderTargets();
     if (UseAA)
         CreateMultisampleRenderTargets();
@@ -392,6 +393,8 @@ void UFruCoReRenderDevice::Lock(FPlane _FlashScale, FPlane _FlashFog, FPlane Scr
 		RendererSuspended = TRUE;
 		return;
 	}
+
+	SyncLayerDrawableSize();
 
 	RendererSuspended = FALSE;
 	__sync_fetch_and_add(&NumInFlightFrames, 1);
@@ -793,6 +796,21 @@ void UFruCoReRenderDevice::SetProjection(FSceneNode *Frame, UBOOL bNearZ)
     
     if (CommandEncoder)
         SetProgram(OldProgram);
+}
+
+/*-----------------------------------------------------------------------------
+    SyncLayerDrawableSize - Keeps the Metal drawable at the render resolution so the layer scales for us
+-----------------------------------------------------------------------------*/
+void UFruCoReRenderDevice::SyncLayerDrawableSize()
+{
+    if (!Layer || !Viewport || Viewport->SizeX <= 0 || Viewport->SizeY <= 0)
+        return;
+
+    auto Current = Layer->drawableSize();
+    if ((INT)Current.width == Viewport->SizeX && (INT)Current.height == Viewport->SizeY)
+        return;
+
+    Layer->setDrawableSize(CGSizeMake((CGFloat)Viewport->SizeX, (CGFloat)Viewport->SizeY));
 }
 
 /*-----------------------------------------------------------------------------
