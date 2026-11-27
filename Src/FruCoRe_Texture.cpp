@@ -182,7 +182,7 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
             TextureDescriptor->setHeight( Info.VSize );
             TextureDescriptor->setTextureType( MTL::TextureType2D );
             TextureDescriptor->setStorageMode( MTL::StorageModeShared );
-            TextureDescriptor->setUsage( MTL::ResourceUsageSample | MTL::ResourceUsageRead );
+            TextureDescriptor->setUsage( MTL::TextureUsageShaderRead );
             TextureDescriptor->setPixelFormat(TextureFormat ? TextureFormat->MetalFormat : MTL::PixelFormatRGBA8Unorm);
             TextureDescriptor->setMipmapLevelCount( Info.NumMips );
             

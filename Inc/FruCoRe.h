@@ -784,6 +784,8 @@ class UFruCoReRenderDevice : public URenderDevice
     MTL::Library* GetShaderLibrary();
     void SetPipelineState(const MTL::RenderPipelineState* State);
     void SetMSAAOptions();
+    void WaitForGPU();
+    void ReleaseWhenGPUDone(NS::Object* Obj);
     MTL::RenderPipelineState* BuildPostprocessPipelineState(const char* VertexFunctionName, const char* FragmentFunctionName, const char* StateName);
 
 //private:
@@ -868,6 +870,7 @@ class UFruCoReRenderDevice : public URenderDevice
     MTL::SamplerState*             BoundSamplers[IDX_SamplerMax]{};
     
     // Per-frame state
+    NS::AutoreleasePool*            FramePool{};
     const MTL::RenderPipelineState* ActivePipelineState{};
     MTL::CommandBuffer*             CommandBuffer;
     MTL::RenderPassDescriptor*      PassDescriptor;

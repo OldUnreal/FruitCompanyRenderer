@@ -168,7 +168,8 @@ MTL::RenderPipelineState* UFruCoReRenderDevice::BuildPostprocessPipelineState(co
     
     MTL::Function* VertexShader = Library->newFunction(NS::String::string(VertexFunctionName, NS::UTF8StringEncoding));
     MTL::Function* FragmentShader = Library->newFunction(NS::String::string(FragmentFunctionName, NS::UTF8StringEncoding));
-    
+    Library->release();
+
     auto PipelineDescriptor = MTL::RenderPipelineDescriptor::alloc()->init();
     PipelineDescriptor->setVertexFunction(VertexShader);
     PipelineDescriptor->setFragmentFunction(FragmentShader);
@@ -317,15 +318,7 @@ void UFruCoReRenderDevice::InitShaders()
 UBOOL UFruCoReRenderDevice::SetRes(INT NewX, INT NewY, INT NewColorBytes, UBOOL Fullscreen)
 {
 	// Drain the GPU pipeline before changing resolution/fullscreen state.
-	// Command buffers use unretained references, so in-flight buffers
-	// would reference freed render targets after CreateRenderTargets runs.
-	if (CommandQueue)
-	{
-		MTL::CommandBuffer* FenceBuffer = CommandQueue->commandBuffer();
-		FenceBuffer->commit();
-		FenceBuffer->waitUntilCompleted();
-		FenceBuffer->release();
-	}
+	WaitForGPU();
 
 	Viewport->ResizeViewport( Fullscreen ? (BLIT_Fullscreen|BLIT_Metal) : (BLIT_HardwarePaint|BLIT_Metal), NewX, NewY, NewColorBytes );
 	return TRUE;
@@ -336,6 +329,7 @@ UBOOL UFruCoReRenderDevice::SetRes(INT NewX, INT NewY, INT NewColorBytes, UBOOL 
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::Exit()
 {
+    WaitForGPU();
     for (auto Tex : {DepthTexture, GammaCorrectInputTexture, MultisampleTexture, ResolveTexture, MultisampleDepthTexture, ResolveDepthTexture})
     {
         if (Tex)
@@ -353,21 +347,53 @@ void UFruCoReRenderDevice::Exit()
 }
 
 /*-----------------------------------------------------------------------------
+    WaitForGPU
+-----------------------------------------------------------------------------*/
+void UFruCoReRenderDevice::WaitForGPU()
+{
+    if (!CommandQueue)
+        return;
+    NS::AutoreleasePool* Pool = NS::AutoreleasePool::alloc()->init();
+    MTL::CommandBuffer* Fence = CommandQueue->commandBuffer();
+    Fence->commit();
+    Fence->waitUntilCompleted();
+    Pool->release();
+}
+
+/*-----------------------------------------------------------------------------
+    ReleaseWhenGPUDone - command buffers don't retain what they use
+-----------------------------------------------------------------------------*/
+void UFruCoReRenderDevice::ReleaseWhenGPUDone(NS::Object* Obj)
+{
+    if (!Obj)
+        return;
+    if (CommandBuffer)
+    {
+        CommandBuffer->addCompletedHandler(^void( MTL::CommandBuffer* Buf ){ Obj->release(); });
+        return;
+    }
+    WaitForGPU();
+    Obj->release();
+}
+
+/*-----------------------------------------------------------------------------
 	Flush
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::Flush(INT AllowPrecache)
 {
+    if (!CommandBuffer)
+        WaitForGPU();
     for (auto It = TMap<FCacheID, CachedTexture*>::TIterator(BindMap); It; ++It)
     {
         auto Tex = It.Value();
-        if (Tex->Texture)
-        {
+        if (CommandBuffer)
+            ReleaseWhenGPUDone(Tex->Texture);
+        else if (Tex->Texture)
             Tex->Texture->release();
-            Tex->Texture = nullptr;
-        }
 		delete Tex;
     }
     BindMap.Empty();
+    memset(BoundTextures, 0, sizeof(BoundTextures));
 
     if (AllowPrecache && UsePrecache && !GIsEditor)
         PrecacheOnFlip = 1;
@@ -398,6 +424,7 @@ void UFruCoReRenderDevice::Lock(FPlane _FlashScale, FPlane _FlashFog, FPlane Scr
 
 	RendererSuspended = FALSE;
 	__sync_fetch_and_add(&NumInFlightFrames, 1);
+	FramePool = NS::AutoreleasePool::alloc()->init();
 
     SetDepthMode(DEPTH_Test_And_Write);
     DrawingWeapon = false;
@@ -431,7 +458,6 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
     {
 		ColorAttachment->setTexture(GammaCorrectInputTexture);
 		ColorAttachment->setResolveTexture(nullptr);
-        CommandEncoder->release();
         CommandEncoder = CommandBuffer->renderCommandEncoder(PassDescriptor);
         CommandEncoder->setLabel(NS::String::string("MSAA Compose", NS::UTF8StringEncoding));
         CommandEncoder->setRenderPipelineState(MSAAComposePipelineState);
@@ -449,7 +475,6 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
         if (UseGammaCorrection)
         {
             ColorAttachment->setTexture(Drawable->texture());
-            CommandEncoder->release();
             CommandEncoder = CommandBuffer->renderCommandEncoder(PassDescriptor);
             CommandEncoder->setLabel(NS::String::string("GammaCorrect", NS::UTF8StringEncoding));
             CommandEncoder->setRenderPipelineState(GammaCorrectPipelineState);
@@ -463,23 +488,31 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
             auto BlitEncoder = CommandBuffer->blitCommandEncoder();
             BlitEncoder->copyFromTexture(GammaCorrectInputTexture, Drawable->texture());
             BlitEncoder->endEncoding();
-            BlitEncoder->release();
         }
 
         if (Blit)
             CommandBuffer->presentDrawable(Drawable);
     }
 
+	// The command buffer doesn't retain the drawable, so keep it until the GPU is done
+	CA::MetalDrawable* FrameDrawable = Drawable;
+	if (FrameDrawable)
+		FrameDrawable->retain();
 	CommandBuffer->addCompletedHandler(^void( MTL::CommandBuffer* Buf ){
+			if (FrameDrawable)
+				FrameDrawable->release();
 			__sync_fetch_and_sub(&NumInFlightFrames, 1);
 		});
-		
+
     CommandBuffer->commit();
-    
-    CommandEncoder->release();
-    PassDescriptor->release();
-    CommandBuffer->release();
+
+    // Autoreleased objects. FramePool frees them, so never release them by hand
     CommandEncoder = nullptr;
+    PassDescriptor = nullptr;
+    CommandBuffer = nullptr;
+    Drawable = nullptr;
+    FramePool->release();
+    FramePool = nullptr;
 }
 
 /*-----------------------------------------------------------------------------
@@ -497,7 +530,6 @@ void UFruCoReRenderDevice::ClearZ(FSceneNode* Frame)
     // DepthStencilState. Instead, we need to create a new command encoder
     // and have it clear the depth attachment
     CommandEncoder->endEncoding();
-    CommandEncoder->release();
     CreateCommandEncoder(CommandBuffer, true, false);
     
     SetProgram(OldProgram);
@@ -549,33 +581,32 @@ void UFruCoReRenderDevice::ReadPixels(FColor* Pixels)
 #endif
 {
     check(!CommandEncoder);
-    Drawable = Layer->nextDrawable();
+    NS::AutoreleasePool* Pool = NS::AutoreleasePool::alloc()->init();
+    CA::MetalDrawable* ReadDrawable = Layer->nextDrawable();
 
-    if (!Drawable)
+    if (!ReadDrawable)
     {
         appMemzero(Pixels, StoredFX * StoredFY * sizeof(FColor));
+        Pool->release();
         return;
     }
 
-    CommandBuffer = CommandQueue->commandBuffer();
+    MTL::CommandBuffer* ReadBuffer = CommandQueue->commandBuffer();
 
 	// Spawn a blit encoder to synchronize the CPU-accessible copy of the
 	// drawable with its GPU counterpart
-    auto BlitEncoder = CommandBuffer->blitCommandEncoder();
-    BlitEncoder->synchronizeResource(Drawable->texture());
+    auto BlitEncoder = ReadBuffer->blitCommandEncoder();
+    BlitEncoder->synchronizeResource(ReadDrawable->texture());
     BlitEncoder->endEncoding();
-    BlitEncoder->release();
 
 	// Commit and wait for the synchronization
-    CommandBuffer->commit();
-    CommandBuffer->waitUntilCompleted();
-    CommandBuffer->release();
-    CommandBuffer = nullptr;
+    ReadBuffer->commit();
+    ReadBuffer->waitUntilCompleted();
 
 	// And now just read the drawable. Easy peasy
     MTL::Region Region(StoredOriginX, StoredOriginY, StoredFX, StoredFY);
-    Drawable->texture()->getBytes(Pixels, StoredFX * 4, Region, 0);
-	Drawable->release();
+    ReadDrawable->texture()->getBytes(Pixels, StoredFX * 4, Region, 0);
+    Pool->release();
 }
 
 /*-----------------------------------------------------------------------------
@@ -621,7 +652,7 @@ void UFruCoReRenderDevice::PrecacheTexture(FTextureInfo& Info, DWORD PolyFlags)
     Desc->setHeight(Info.VSize);
     Desc->setTextureType(MTL::TextureType2D);
     Desc->setStorageMode(MTL::StorageModeShared);
-    Desc->setUsage(MTL::ResourceUsageSample | MTL::ResourceUsageRead);
+    Desc->setUsage(MTL::TextureUsageShaderRead);
     Desc->setPixelFormat(TextureFormat->MetalFormat);
     Desc->setMipmapLevelCount(Info.NumMips);
 
@@ -738,7 +769,6 @@ void UFruCoReRenderDevice::SetProjection(FSceneNode *Frame, UBOOL bNearZ)
         if (ChangedProjectionParams || ChangedDrawableSize)
         {
             CommandEncoder->endEncoding();
-            CommandEncoder->release();
             CommandEncoder = nullptr;
         }
     }
@@ -819,11 +849,8 @@ void UFruCoReRenderDevice::SyncLayerDrawableSize()
 void UFruCoReRenderDevice::CreateRenderTargets()
 {
     for (auto Tex : {DepthTexture, GammaCorrectInputTexture})
-    {
-        if (Tex)
-            Tex->release();
-    }
-    
+        ReleaseWhenGPUDone(Tex);
+
     auto DrawableSize = Layer->drawableSize();
     auto Width = DrawableSize.width;
     auto Height = DrawableSize.height;
@@ -853,10 +880,7 @@ void UFruCoReRenderDevice::CreateRenderTargets()
 void UFruCoReRenderDevice::CreateMultisampleRenderTargets()
 {
     for (auto Tex : {MultisampleTexture, ResolveTexture, MultisampleDepthTexture, ResolveDepthTexture})
-    {
-        if (Tex)
-            Tex->release();
-    }
+        ReleaseWhenGPUDone(Tex);
     
     auto DrawableSize = Layer->drawableSize();
     auto Width = DrawableSize.width;
@@ -903,10 +927,7 @@ void UFruCoReRenderDevice::CreateMultisampleRenderTargets()
 void UFruCoReRenderDevice::CreateSamplerStates()
 {
     for (auto Sampler : {SamplerLinearRepeat, SamplerNearestClamp, SamplerNearestRepeat})
-    {
-        if (Sampler)
-            Sampler->release();
-    }
+        ReleaseWhenGPUDone(Sampler);
     SamplerLinearRepeat = nullptr;
     SamplerNearestClamp = nullptr;
     SamplerNearestRepeat = nullptr;
@@ -1107,12 +1128,13 @@ void UFruCoReRenderDevice::ShaderProgram::BuildPipelineStates
         if (!State)
         {
             PrintNSError(TEXT("Error creating pipeline states"), Error);
-            return;
+            break;
         }
-        
+
         ShaderSpecializationKey Key = {BlendStates[i].BlendMode, Options};
         PipelineStates.Set(Key, State);
     }
+    PipelineDescriptor->release();
 }
 
 /*-----------------------------------------------------------------------------
