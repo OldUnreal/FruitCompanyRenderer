@@ -22,6 +22,7 @@
 #include <QuartzCore/QuartzCore.hpp>
 #include <QuartzCore/CAMetalDrawable.hpp>
 #include <simd/simd.h>
+#include <pthread.h>
 
 #define DRAWTILE_INSTANCEDATA_SIZE 128
 #define DRAWTILE_VERTEXBUFFER_SIZE (DRAWTILE_INSTANCEDATA_SIZE * 6) // We always have 6 vertices per instance
@@ -31,7 +32,7 @@
 #define DRAWGOURAUD_VERTEXBUFFER_SIZE (DRAWGOURAUD_INSTANCEDATA_SIZE * 128)
 #define DRAWSIMPLE_INSTANCEDATA_SIZE 128
 #define DRAWSIMPLE_VERTEXBUFFER_SIZE (DRAWSIMPLE_INSTANCEDATA_SIZE * 6) // We always have 6 vertices per instance
-#define MAX_IN_FLIGHT_FRAMES 10
+#define MAX_IN_FLIGHT_FRAMES 3
 #define MASKED_TEXTURE_TAG 4
 #define NUMBUFFERS 16
 
@@ -786,6 +787,10 @@ class UFruCoReRenderDevice : public URenderDevice
     void SetMSAAOptions();
     void WaitForGPU();
     void ReleaseWhenGPUDone(NS::Object* Obj);
+    void StartDrawableThread();
+    void StopDrawableThread();
+    void DrawableThreadLoop();
+    CA::MetalDrawable* TakeDrawable(dispatch_time_t Timeout);
     MTL::RenderPipelineState* BuildPostprocessPipelineState(const char* VertexFunctionName, const char* FragmentFunctionName, const char* StateName);
 
 //private:
@@ -914,6 +919,15 @@ class UFruCoReRenderDevice : public URenderDevice
 	//
 	INT                             NumInFlightFrames;
 	BOOL                            RendererSuspended;
+
+	//
+	// Drawable thread. Parks at most one drawable (+1) in PendingDrawable
+	//
+	pthread_t                       DrawableThread{};
+	volatile INT                    StopDrawable{};
+	dispatch_semaphore_t            DrawableReady{};
+	dispatch_semaphore_t            DrawableSlotFree{};
+	CA::MetalDrawable*              PendingDrawable{};
 
 	//
 	// Helper functions

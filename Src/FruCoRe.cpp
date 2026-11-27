@@ -12,6 +12,7 @@
 #include "FruCoRe_Helpers.h"
 
 #include <SDL3/SDL.h>
+#include <unistd.h>
 
 /*-----------------------------------------------------------------------------
 	Package Registration
@@ -285,8 +286,10 @@ UBOOL UFruCoReRenderDevice::Init(UViewport* InViewport, INT NewX, INT NewY, INT 
     RegisterTextureFormats();
 
     InitShaders();
-    
+
     ActivePipelineState = nullptr;
+
+    StartDrawableThread();
 
 	// Great success
 	return TRUE;
@@ -329,6 +332,7 @@ UBOOL UFruCoReRenderDevice::SetRes(INT NewX, INT NewY, INT NewColorBytes, UBOOL 
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::Exit()
 {
+    StopDrawableThread();
     WaitForGPU();
     for (auto Tex : {DepthTexture, GammaCorrectInputTexture, MultisampleTexture, ResolveTexture, MultisampleDepthTexture, ResolveDepthTexture})
     {
@@ -374,6 +378,82 @@ void UFruCoReRenderDevice::ReleaseWhenGPUDone(NS::Object* Obj)
     }
     WaitForGPU();
     Obj->release();
+}
+
+/*-----------------------------------------------------------------------------
+    Drawable thread - waits in nextDrawable so the game thread doesn't have to
+-----------------------------------------------------------------------------*/
+static void* DrawableThreadMain(void* RenDev)
+{
+    pthread_setname_np("Frucore drawables");
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    static_cast<UFruCoReRenderDevice*>(RenDev)->DrawableThreadLoop();
+    return nullptr;
+}
+
+void UFruCoReRenderDevice::StartDrawableThread()
+{
+    DrawableReady    = dispatch_semaphore_create(0);
+    DrawableSlotFree = dispatch_semaphore_create(1);
+    StopDrawable     = 0;
+    if (pthread_create(&DrawableThread, nullptr, DrawableThreadMain, this) != 0)
+    {
+        debugf(TEXT("Frucore: Could not start the drawable thread"));
+        DrawableThread = nullptr;
+    }
+}
+
+void UFruCoReRenderDevice::StopDrawableThread()
+{
+    if (!DrawableThread)
+        return;
+    __sync_lock_test_and_set(&StopDrawable, 1);
+    dispatch_semaphore_signal(DrawableSlotFree);
+    pthread_join(DrawableThread, nullptr);
+    DrawableThread = nullptr;
+    if (PendingDrawable)
+        PendingDrawable->release();
+    PendingDrawable = nullptr;
+    // ponytail: the semaphores are leaked. dispatch_release aborts if a count
+    // ends below its start value, which DrawableSlotFree can
+}
+
+void UFruCoReRenderDevice::DrawableThreadLoop()
+{
+    while (true)
+    {
+        dispatch_semaphore_wait(DrawableSlotFree, DISPATCH_TIME_FOREVER);
+        if (StopDrawable)
+            return;
+
+        NS::AutoreleasePool* Pool = NS::AutoreleasePool::alloc()->init();
+        CA::MetalDrawable* NewDrawable = Layer->nextDrawable();
+        if (NewDrawable)
+            NewDrawable->retain();
+        Pool->release();
+
+        if (!NewDrawable)
+        {
+            // nil while minimized or during a resize
+            usleep(1000);
+            dispatch_semaphore_signal(DrawableSlotFree);
+            continue;
+        }
+
+        PendingDrawable = NewDrawable;
+        dispatch_semaphore_signal(DrawableReady);
+    }
+}
+
+// Returns a +1 drawable the caller releases, or nullptr on timeout
+CA::MetalDrawable* UFruCoReRenderDevice::TakeDrawable(dispatch_time_t Timeout)
+{
+    if (!DrawableThread || dispatch_semaphore_wait(DrawableReady, Timeout) != 0)
+        return nullptr;
+    CA::MetalDrawable* Result = PendingDrawable;
+    PendingDrawable = nullptr;
+    dispatch_semaphore_signal(DrawableSlotFree);
+    return Result;
 }
 
 /*-----------------------------------------------------------------------------
@@ -466,9 +546,16 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
         CommandEncoder->endEncoding();
     }
 
-    // Deferred drawable acquisition — gives compositor maximum time to release.
-    // May return nil during window resize, minimize, or display sleep.
-    Drawable = Layer->nextDrawable();
+    // Without VSync, skip showing the frame if no drawable is ready
+    Drawable = TakeDrawable(UseVSync ? dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC) : DISPATCH_TIME_NOW);
+
+    // A drawable fetched before a resize no longer matches the frame
+    if (Drawable && (Drawable->texture()->width() != GammaCorrectInputTexture->width() ||
+                     Drawable->texture()->height() != GammaCorrectInputTexture->height()))
+    {
+        Drawable->release();
+        Drawable = nullptr;
+    }
 
     if (Drawable)
     {
@@ -496,8 +583,6 @@ void UFruCoReRenderDevice::Unlock(UBOOL Blit)
 
 	// The command buffer doesn't retain the drawable, so keep it until the GPU is done
 	CA::MetalDrawable* FrameDrawable = Drawable;
-	if (FrameDrawable)
-		FrameDrawable->retain();
 	CommandBuffer->addCompletedHandler(^void( MTL::CommandBuffer* Buf ){
 			if (FrameDrawable)
 				FrameDrawable->release();
@@ -581,15 +666,15 @@ void UFruCoReRenderDevice::ReadPixels(FColor* Pixels)
 #endif
 {
     check(!CommandEncoder);
-    NS::AutoreleasePool* Pool = NS::AutoreleasePool::alloc()->init();
-    CA::MetalDrawable* ReadDrawable = Layer->nextDrawable();
+    // The drawable thread owns nextDrawable
+    CA::MetalDrawable* ReadDrawable = TakeDrawable(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10));
 
     if (!ReadDrawable)
     {
         appMemzero(Pixels, StoredFX * StoredFY * sizeof(FColor));
-        Pool->release();
         return;
     }
+    NS::AutoreleasePool* Pool = NS::AutoreleasePool::alloc()->init();
 
     MTL::CommandBuffer* ReadBuffer = CommandQueue->commandBuffer();
 
@@ -606,6 +691,7 @@ void UFruCoReRenderDevice::ReadPixels(FColor* Pixels)
 	// And now just read the drawable. Easy peasy
     MTL::Region Region(StoredOriginX, StoredOriginY, StoredFX, StoredFY);
     ReadDrawable->texture()->getBytes(Pixels, StoredFX * 4, Region, 0);
+    ReadDrawable->release();
     Pool->release();
 }
 
