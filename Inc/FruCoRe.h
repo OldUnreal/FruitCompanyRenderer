@@ -858,6 +858,8 @@ class UFruCoReRenderDevice : public URenderDevice
         FLOAT               VMult;
         FLOAT               UPan;
         FLOAT               VPan;
+        MTL::Buffer*        LinearBuffer{}; // backs the texture if UseLinearStorage
+        NS::UInteger        LinearPitch{};
     };
     TMap<INT, TextureFormat>        TextureFormats;
     //

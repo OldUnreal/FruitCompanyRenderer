@@ -104,6 +104,25 @@ static void FixCacheID(FTextureInfo& Info, DWORD PolyFlags)
 }
 
 /*-----------------------------------------------------------------------------
+    UseLinearStorage - a buffer-backed texture keeps its pixels in rows, so an
+    update is a memcpy. Metal only allows it for single-mip, uncompressed textures
+-----------------------------------------------------------------------------*/
+static bool UseLinearStorage(const FTextureInfo& Info)
+{
+#if UNREAL_TOURNAMENT_OLDUNREAL
+    return Info.Format == TEXF_BGRA8_LM && Info.NumMips == 1;
+#else
+    return false;
+#endif
+}
+
+static void CopyRows(BYTE* Dst, NS::UInteger DstPitch, const BYTE* Src, INT SrcPitch, INT RowBytes, INT Rows)
+{
+    for (INT Row = 0; Row < Rows; ++Row)
+        appMemcpy(Dst + Row * DstPitch, Src + Row * SrcPitch, RowBytes);
+}
+
+/*-----------------------------------------------------------------------------
     SetTexture
 -----------------------------------------------------------------------------*/
 void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD PolyFlags, FLOAT PanBias)
@@ -149,7 +168,9 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
 #endif
         
         MTL::Texture* MetalTexture = Texture ? Texture->Texture : nullptr;
-        
+        MTL::Buffer* LinearBuffer = Texture ? Texture->LinearBuffer : nullptr;
+        NS::UInteger LinearPitch = Texture ? Texture->LinearPitch : 0;
+
         BOOL bShouldDeleteTextureData = FALSE;
         BYTE* TextureData = nullptr;
         
@@ -190,8 +211,16 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
 #endif
             TextureDescriptor->setPixelFormat(TextureFormat ? TextureFormat->MetalFormat : MTL::PixelFormatRGBA8Unorm);
             TextureDescriptor->setMipmapLevelCount( Info.NumMips );
-            
-            MetalTexture = Device->newTexture(TextureDescriptor);
+
+            if (TextureFormat && UseLinearStorage(Info))
+            {
+                const NS::UInteger Align = Device->minimumLinearTextureAlignmentForPixelFormat(TextureFormat->MetalFormat);
+                LinearPitch  = (Info.USize * TextureFormat->BlockSize + Align - 1) / Align * Align;
+                LinearBuffer = Device->newBuffer(LinearPitch * Info.VSize, MTL::ResourceStorageModeShared);
+                MetalTexture = LinearBuffer->newTexture(TextureDescriptor, 0, LinearPitch);
+            }
+            else
+                MetalTexture = Device->newTexture(TextureDescriptor);
             TextureDescriptor->release();
         }
         
@@ -212,7 +241,10 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
                 TextureData = Info.Mips[MipLevel]->DataPtr;
             }
             
-            MetalTexture->replaceRegion(MTL::Region(0, 0, 0, USize, VSize, 1), MipLevel, TextureData, USize * TextureFormat->BlockSize);
+            if (LinearBuffer)
+                CopyRows(static_cast<BYTE*>(LinearBuffer->contents()), LinearPitch, TextureData, USize * TextureFormat->BlockSize, USize * TextureFormat->BlockSize, VSize);
+            else
+                MetalTexture->replaceRegion(MTL::Region(0, 0, 0, USize, VSize, 1), MipLevel, TextureData, USize * TextureFormat->BlockSize);
         }
 
 		if (!Texture)
@@ -220,6 +252,8 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
 			Texture = new CachedTexture;
 			Texture->CacheID = Info.CacheID;
 			Texture->Texture = MetalTexture;
+			Texture->LinearBuffer = LinearBuffer;
+			Texture->LinearPitch = LinearPitch;
 			BindMap.Set(Info.CacheID, Texture);
 		}
 		
@@ -268,8 +302,14 @@ void UFruCoReRenderDevice::UpdateTextureRect(FTextureInfo& Info, INT U, INT V, I
     const INT USize = Info.Mips[0]->USize;
     const INT BytesPerRow = USize * TextureFormat->BlockSize;
     BYTE* RectStart = Info.Mips[0]->DataPtr + (V * BytesPerRow) + (U * TextureFormat->BlockSize);
-    
-    Texture->Texture->replaceRegion(MTL::Region(U, V, 0, UL, VL, 1), 0, RectStart, BytesPerRow);
+
+    if (Texture->LinearBuffer)
+    {
+        BYTE* Dst = static_cast<BYTE*>(Texture->LinearBuffer->contents()) + V * Texture->LinearPitch + U * TextureFormat->BlockSize;
+        CopyRows(Dst, Texture->LinearPitch, RectStart, BytesPerRow, UL * TextureFormat->BlockSize, VL);
+    }
+    else
+        Texture->Texture->replaceRegion(MTL::Region(U, V, 0, UL, VL, 1), 0, RectStart, BytesPerRow);
     Info.bRealtimeChanged = 0;
 }
 #endif

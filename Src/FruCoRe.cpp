@@ -466,10 +466,13 @@ void UFruCoReRenderDevice::Flush(INT AllowPrecache)
     for (auto It = TMap<FCacheID, CachedTexture*>::TIterator(BindMap); It; ++It)
     {
         auto Tex = It.Value();
-        if (CommandBuffer)
-            ReleaseWhenGPUDone(Tex->Texture);
-        else if (Tex->Texture)
-            Tex->Texture->release();
+        for (NS::Object* Obj : {static_cast<NS::Object*>(Tex->Texture), static_cast<NS::Object*>(Tex->LinearBuffer)})
+        {
+            if (CommandBuffer)
+                ReleaseWhenGPUDone(Obj);
+            else if (Obj)
+                Obj->release();
+        }
 		delete Tex;
     }
     BindMap.Empty();
@@ -728,6 +731,12 @@ void UFruCoReRenderDevice::PrecacheTexture(FTextureInfo& Info, DWORD PolyFlags)
 
     if (BindMap.FindRef(Info.CacheID))
         return;
+
+#if UNREAL_TOURNAMENT_OLDUNREAL
+    // Buffer-backed textures are only created by SetTexture
+    if (Info.Format == TEXF_BGRA8_LM && Info.NumMips == 1)
+        return;
+#endif
 
     auto TextureFormat = TextureFormats.Find(Info.Format);
     if (!TextureFormat)
