@@ -183,6 +183,11 @@ void UFruCoReRenderDevice::SetTexture(INT TexNum, FTextureInfo &Info, DWORD Poly
             TextureDescriptor->setTextureType( MTL::TextureType2D );
             TextureDescriptor->setStorageMode( MTL::StorageModeShared );
             TextureDescriptor->setUsage( MTL::TextureUsageShaderRead );
+#if UNREAL_TOURNAMENT_OLDUNREAL
+            // Lightmaps are rewritten every frame, and writes to the GPU-optimized layout are slow
+            if (Info.Format == TEXF_BGRA8_LM)
+                TextureDescriptor->setAllowGPUOptimizedContents(false);
+#endif
             TextureDescriptor->setPixelFormat(TextureFormat ? TextureFormat->MetalFormat : MTL::PixelFormatRGBA8Unorm);
             TextureDescriptor->setMipmapLevelCount( Info.NumMips );
             

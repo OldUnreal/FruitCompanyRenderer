@@ -739,6 +739,10 @@ void UFruCoReRenderDevice::PrecacheTexture(FTextureInfo& Info, DWORD PolyFlags)
     Desc->setTextureType(MTL::TextureType2D);
     Desc->setStorageMode(MTL::StorageModeShared);
     Desc->setUsage(MTL::TextureUsageShaderRead);
+#if UNREAL_TOURNAMENT_OLDUNREAL
+    if (Info.Format == TEXF_BGRA8_LM)
+        Desc->setAllowGPUOptimizedContents(false);
+#endif
     Desc->setPixelFormat(TextureFormat->MetalFormat);
     Desc->setMipmapLevelCount(Info.NumMips);
 
