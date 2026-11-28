@@ -732,11 +732,9 @@ void UFruCoReRenderDevice::PrecacheTexture(FTextureInfo& Info, DWORD PolyFlags)
     if (BindMap.FindRef(Info.CacheID))
         return;
 
-#if UNREAL_TOURNAMENT_OLDUNREAL
     // Buffer-backed textures are only created by SetTexture
-    if (Info.Format == TEXF_BGRA8_LM && Info.NumMips == 1)
+    if (UseLinearStorage(Info))
         return;
-#endif
 
     auto TextureFormat = TextureFormats.Find(Info.Format);
     if (!TextureFormat)

@@ -107,13 +107,16 @@ static void FixCacheID(FTextureInfo& Info, DWORD PolyFlags)
     UseLinearStorage - a buffer-backed texture keeps its pixels in rows, so an
     update is a memcpy. Metal only allows it for single-mip, uncompressed textures
 -----------------------------------------------------------------------------*/
-static bool UseLinearStorage(const FTextureInfo& Info)
+bool UFruCoReRenderDevice::UseLinearStorage(const FTextureInfo& Info)
 {
+    if (Info.NumMips != 1)
+        return false;
 #if UNREAL_TOURNAMENT_OLDUNREAL
-    return Info.Format == TEXF_BGRA8_LM && Info.NumMips == 1;
-#else
-    return false;
+    if (Info.Format == TEXF_BGRA8_LM)
+        return true;
 #endif
+    // P8 converts to RGBA8; compressed formats can't be linear
+    return Info.bRealtime && (Info.Format == TEXF_P8 || Info.Format == TEXF_RGBA8_ || Info.Format == TEXF_BGRA8);
 }
 
 static void CopyRows(BYTE* Dst, NS::UInteger DstPitch, const BYTE* Src, INT SrcPitch, INT RowBytes, INT Rows)

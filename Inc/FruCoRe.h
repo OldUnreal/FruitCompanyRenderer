@@ -774,6 +774,7 @@ class UFruCoReRenderDevice : public URenderDevice
     static BlendMode GetBlendMode(DWORD PolyFlags);
     void SetDepthMode(DepthMode Mode);
     void SetTexture(INT TexNum, FTextureInfo& Info, DWORD PolyFlags, FLOAT PanBias);
+    static bool UseLinearStorage(const FTextureInfo& Info);
     void SetSamplerState(INT SamplerIndex, MTL::SamplerState* State);
     void SetProjection(FSceneNode* Frame, UBOOL bNearZ);
     void CreateRenderTargets();
